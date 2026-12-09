@@ -13,15 +13,15 @@ Stock Market Data Summarizer is a command-line prototype created for MDST's LLM 
 ## Contents
 
 - [Quickstart](#quickstart)
-- [How it works](#how-it-works)
 - [Features](#features)
 - [Example session](#example-session)
+- [How it works](#how-it-works)
 - [FAQ](#faq)
 - [Credits](#credits)
 
 ## Quickstart
 
-You will need Python 3, an [Alpha Vantage API key](https://www.alphavantage.co/support/#api-key), an [OpenAI API key](https://platform.openai.com/api-keys), and a reachable TLS-enabled MongoDB deployment (such as MongoDB Atlas). API access and database availability are required for a live run.
+You will need Git, Python 3 with pip and virtual-environment support, an [Alpha Vantage API key](https://www.alphavantage.co/support/#api-key), an [OpenAI API key](https://platform.openai.com/api-keys), and a reachable TLS-enabled MongoDB deployment (such as MongoDB Atlas). API access and database availability are required for a live run. The code calls the legacy models `text-embedding-ada-002` and `gpt-3.5-turbo`; your account must support them, or the code will need updating. Requests may incur provider charges.
 
 1. **Get the code and install dependencies.**
 
@@ -30,12 +30,12 @@ You will need Python 3, an [Alpha Vantage API key](https://www.alphavantage.co/s
    cd llm-augmentation
    python3 -m venv .venv
    source .venv/bin/activate
-   python -m pip install -r requirements.txt 'openai<1'
+   python -m pip install -r requirements.txt
    ```
 
-   The script uses the pre-v1 OpenAI Python API, so the `openai<1` constraint is needed with the current unpinned `requirements.txt`. On Windows, activate the environment with `.venv\Scripts\activate` instead.
+   On Windows Command Prompt, use `python` instead of `python3` and activate with `.venv\Scripts\activate.bat`. On PowerShell, activate with `.\.venv\Scripts\Activate.ps1`.
 
-2. **Create a `.env` file in the repository root.** Replace the sample values with your own credentials and keep the file out of Git.
+2. **Create a `.env` file in the repository root.** Name the file exactly `.env` (including the leading dot), not `.env.txt`, and replace the sample values with your own credentials. The included `.gitignore` excludes `.env` and your virtual environment from Git. If credentials were already committed, ignoring the file will not remove them from history.
 
    ```dotenv
    OPENAI_API_KEY=your_openai_api_key
@@ -51,28 +51,16 @@ You will need Python 3, an [Alpha Vantage API key](https://www.alphavantage.co/s
 
    Type a question, then a ticker such as `AAPL`. Enter `exit` at the question prompt to quit. Run `main2.py`; `main.py` is a separate experiment and is not this tool's entry point.
 
-## How it works
-
-<p align="center">
-  <img src="assets/architecture.svg" alt="Architecture diagram: question and ticker enter the CLI; Alpha Vantage prices are stored and queried in MongoDB; closing-price statements are ranked with OpenAI embeddings and cosine similarity; relevant statements are summarized with an OpenAI chat model and returned to the CLI" width="900">
-</p>
-
-For each question, the script fetches daily open, high, low, close, and volume records from Alpha Vantage and upserts them into MongoDB. It then looks at records from the last **30 calendar days**, turns their **closing prices** into short statements, and compares those statements with the question using embeddings and cosine similarity. Statements above the script's similarity threshold become context for the final summary.
-
-<p align="center">
-  <img src="assets/data-flow.gif" alt="Animated illustration of prices moving from Alpha Vantage through MongoDB and relevance filtering to a plain-language summary" width="760">
-</p>
-
-*The animation illustrates the data flow; it does not show a live API request. Silent, about 7 seconds.*
-
 ## Features
 
-| Feature | What it contributes |
-| --- | --- |
-| Daily price retrieval | Pulls recent OHLCV records for the ticker from Alpha Vantage. |
-| Stored price records | Upserts records into MongoDB for date queries; each new question still fetches data. |
-| Question-aware selection | Embeds closing-price statements and the question, then filters by cosine similarity. |
-| Plain-language output | Passes selected statements to an OpenAI chat model for a readable response. |
+| Feature | What you can do | What to expect |
+| --- | --- | --- |
+| Daily stock prices | Enter a ticker such as `AAPL` or `MSFT`. | The program requests daily price records, rather than a live quote. |
+| Saved price history | Ask another question about the same ticker. | Records are updated in MongoDB, although each question still makes a new data request. |
+| Question-based selection | Ask “What do the recent closing prices show?” | The program selects related closing-price statements from the last 30 calendar days. |
+| Plain-language summaries | Read the response under `Summary:`. | The model describes the selected records in everyday language; verify any numbers or conclusions. |
+
+The current prototype handles **one ticker per question**. It does not retrieve news, explain why a price changed, compare companies in one request, or place trades.
 
 ## Example session
 
@@ -87,27 +75,98 @@ Summary:
 [A generated summary of relevant recent closing-price records]
 ```
 
-The words and prices in a live answer depend on when you run it and on the API responses. The short clip below shows an **illustrative interaction with sample data**, not a live market feed.
+Your result depends on the available records and which statements pass the relevance filter. Here is a concrete example of what a price summary can communicate.
 
-<p align="center">
-  <img src="assets/cli-demo.gif" alt="Animated sample terminal interaction: a user asks about recent AAPL closing prices, enters AAPL, and receives a sample summary" width="760">
-</p>
+### What a useful answer looks like
 
-*Illustrative CLI interaction with sample data. Silent, about 7 seconds.*
+**Question:** “Summarize AAPL's recent closing prices in simple terms.”
+
+Suppose the selected context contains these **fictional teaching values**, rather than actual market prices:
+
+| Date | Closing price |
+| --- | --- |
+| September 15, 2026 | $230.00 |
+| September 16, 2026 | $232.00 |
+| September 17, 2026 | $231.00 |
+
+An illustrative answer would be:
+
+> Across these three records, AAPL closed at $230, $232, and $231. The closing price rose and then fell, ending $1 above the first listed close.
+
+This gives a reader a short description of the supplied records without making them interpret a table first. It does **not** explain why the price moved or predict what happens next. These dates and values illustrate the format; they are not a captured run, and the script does not guarantee that it will select every date or calculate changes correctly.
+
+### Try another question
+
+At the next question prompt, try:
+
+```text
+Enter your query (or 'exit' to quit): Describe the recent closing prices for MSFT in simple terms.
+Enter the stock ticker symbol (e.g., AAPL): MSFT
+```
+
+Look for dates and closing prices in the response. Check those figures against the source records. Asking about a specific date does not change the fixed 30-day search window or guarantee that date will be selected.
+
+### End the session
+
+Enter `exit` at the **question prompt**, rather than at the ticker prompt:
+
+```text
+Enter your query (or 'exit' to quit): exit
+```
+
+## How it works
+
+The diagram follows the path through `main2.py`. The program retrieves price records first, selects closing-price statements related to your question, and sends those statements to the model for summarization.
+
+```mermaid
+flowchart TD
+    A["Your question and stock ticker"] --> B["Python CLI: main2.py"]
+    B --> C["Alpha Vantage: daily prices"]
+    C --> D["MongoDB: store and query records"]
+    D --> E["Closing prices from the last 30 calendar days"]
+    B --> F["OpenAI: embed the question"]
+    E --> G["OpenAI: embed closing-price statements"]
+    F --> H["Python: compare similarity and select statements"]
+    G --> H
+    H --> I["OpenAI: summarize selected statements"]
+    I --> J["Summary shown in your terminal"]
+```
+
+For each question, the script fetches daily open, high, low, close, and volume records and saves or updates them in MongoDB. It then queries the last **30 calendar days** and turns each closing price into a sentence, such as “On 2026-09-15, AAPL closed at 230.0.”
+
+To select context, the program converts the question and each sentence into numerical representations called **embeddings**. It compares them using cosine similarity, a measure of how closely they match, and keeps sentences with a score above **0.8**. The selected sentences and your question are then sent to the chat model.
+
+This filter measures similarity, not financial correctness. It may exclude dates needed for a complete answer, and the program does not stop the model from answering when no statements pass the filter. Check the dates and prices before relying on a summary.
 
 ## FAQ
 
-**Is this investment advice?**  
-The prototype is intended to summarize historical price records, not make trading recommendations. Verify the source data before acting on generated text.
+**Do I need to know finance to use this?**  
+No. Enter a question in everyday language and the company's stock ticker, which is its short market identifier. For example, Apple's ticker is `AAPL`. You will still need to complete the Python and account setup above.
+
+**Does this show the price right now?**  
+No. It uses daily price records and summarizes selected closing prices from the last 30 calendar days. Weekends and market holidays may have no records.
+
+**Can I ask why a stock went up or whether I should buy it?**  
+The prototype only supplies closing-price records to the model. Those records cannot explain the reasons for a change or establish whether a stock is a good investment. It does not place trades.
 
 **Why am I seeing an error instead of a summary?**  
-Check that all three `.env` values are set, the MongoDB deployment is reachable, and Alpha Vantage has returned daily price data. API limits, missing recent records, or no statements passing the similarity threshold can also prevent a useful answer.
+Start with these checks:
 
-**Why install `openai<1`?**  
-`main2.py` uses `openai.Embedding.create` and `openai.ChatCompletion.create`, which belong to the older Python SDK. The dependency file does not pin a version.
+1. Make sure `.env` contains all three values and that you are running the program from the repository folder.
+2. Check that your MongoDB database allows a connection from your computer.
+3. Check your API accounts for access or request-limit issues.
+4. Confirm the ticker is correct and recent daily records are available.
+
+The terminal prints an `Error:` message when a request fails. Alpha Vantage limit messages may also appear as an error mentioning `Time Series (Daily)`. If you share an error for help, remove credentials and database connection strings first.
+
+**Why is the answer incomplete or unrelated to my question?**  
+The program selects price statements based on how closely they match your question. It may select too few records—or none—and the model can still generate a response. Try a general question about recent closing prices and verify the answer against the records.
+
+**Why does setup install an older OpenAI package?**  
+The code was written for an older version of the OpenAI Python library. The `openai<1` constraint in `requirements.txt` keeps that interface available. A current API key and access to the models named in `main2.py` are still required; the older package does not guarantee model availability.
 
 **Where is the Streamlit app?**  
-The Streamlit interface was a goal, not a completed feature. The current interaction is through the CLI.
+A browser-based chatbot was the original goal, but it was not completed. Use the terminal interface by running `python main2.py`.
 
 ## Credits
 
