@@ -116,27 +116,61 @@ Enter your query (or 'exit' to quit): exit
 
 ## How it works
 
-The diagram follows the path through `main2.py`. The program retrieves price records first, selects closing-price statements related to your question, and sends those statements to the model for summarization.
+### System components
+
+The numbered steps run in [`main2.py`](main2.py). Each arrow shows a call the Python script makes to an external service. For example, Python fetches prices from Alpha Vantage and writes them to MongoDB.
 
 ```mermaid
-flowchart TD
-    A["Your question and stock ticker"] --> B["Python CLI: main2.py"]
-    B --> C["Alpha Vantage: daily prices"]
-    C --> D["MongoDB: store and query records"]
-    D --> E["Closing prices from the last 30 calendar days"]
-    B --> F["OpenAI: embed the question"]
-    E --> G["OpenAI: embed closing-price statements"]
-    F --> H["Python: compare similarity and select statements"]
-    G --> H
-    H --> I["OpenAI: summarize selected statements"]
-    I --> J["Summary shown in your terminal"]
+flowchart LR
+    accTitle: Stock summarizer components
+    accDescr: The Python CLI fetches prices from Alpha Vantage, stores and reads records in MongoDB, uses OpenAI embeddings to compare the question with the closing prices, and sends the selected prices to OpenAI for a summary.
+    subgraph cli["Python CLI (main2.py)"]
+        load["1. Refresh price history"]
+        select["2. Select relevant closes"]
+        answer["3. Request a summary"]
+    end
+    api["Alpha Vantage<br/>Daily prices"]
+    db[("MongoDB<br/>Stock records")]
+    embed["OpenAI<br/>Embeddings"]
+    chat["OpenAI<br/>Chat completions"]
+
+    load -->|Fetch daily records| api
+    load -->|Upsert by ticker and date| db
+    select -->|Read last 30 calendar days| db
+    select -->|Embed question and closing prices| embed
+    answer -->|Send question and selected closes| chat
+
+    classDef step fill:#e1f0eb,stroke:#427363,color:#183b31
+    classDef remote fill:#e8eef9,stroke:#566e98,color:#20334f
+    class load,select,answer step
+    class api,db,embed,chat remote
 ```
 
-For each question, the script fetches daily open, high, low, close, and volume records and saves or updates them in MongoDB. It then queries the last **30 calendar days** and turns each closing price into a sentence, such as “On 2026-09-15, AAPL closed at 230.0.”
+To decide which prices to send to the chat model, Python turns each closing price into a dated sentence. It compares the embedding of each sentence with the embedding of the question and keeps sentences with a **cosine similarity above 0.8**. Even if none qualify, the script still asks the model for a summary. Check the dates and prices when you read the answer.
 
-To select context, the program converts the question and each sentence into numerical representations called **embeddings**. It compares them using cosine similarity, a measure of how closely they match, and keeps sentences with a score above **0.8**. The selected sentences and your question are then sent to the chat model.
+### A terminal session
 
-This filter measures similarity, not financial correctness. It may exclude dates needed for a complete answer, and the program does not stop the model from answering when no statements pass the filter. Check the dates and prices before relying on a summary.
+Here’s one run from the user’s point of view. After either a summary or an error, you can ask another question. Typing `exit` at any question prompt ends the session before the ticker prompt.
+
+```mermaid
+sequenceDiagram
+    accTitle: One terminal session
+    accDescr: The user enters a question followed by a ticker. The CLI prints a summary or an error, then asks for the next question. Typing exit at a question prompt ends the session.
+    actor U as User
+    participant C as Python CLI
+    C-->>U: Ask for a question or exit
+    U->>C: How did AAPL close last week?
+    C-->>U: Ask for a stock ticker
+    U->>C: AAPL
+    alt Processing succeeds
+        C-->>U: Print the summary
+    else Processing raises an error
+        C-->>U: Print the error
+    end
+    C-->>U: Ask for the next question or exit
+    U->>C: exit
+    Note over U,C: Session ends
+```
 
 ## FAQ
 
